@@ -109,7 +109,7 @@ ol.lb .tm small{font-weight:400;color:var(--mute);margin-left:6px}
 </style>
 <aside class="card" id="board">
   <h2>Classement</h2>
-  <p class="sub" id="boardSub">Scores enregistrés sur cet appareil</p>
+  <p class="sub" id="boardSub">Chargement du classement…</p>
   <ol class="lb" id="lb"></ol>
 </aside>
 </div>
@@ -178,26 +178,42 @@ function finish() {
   saveScore(total);
 }
 
-function saveScore(total) {
+const SB = 'https://rxhzchxjdasztorwpijm.supabase.co/rest/v1';
+const KEY = 'sb_publishable_McseSXTM8vYousZgfr0GCg_lGFvMlQ2';
+const H = { apikey: KEY, 'Content-Type': 'application/json' };
+
+async function loadBoard() {
+  try {
+    const r = await fetch(`${SB}/leaderboard?select=name,time,errors&order=time.asc&limit=50`, { headers: H });
+    if (!r.ok) throw new Error(r.status);
+    rows = (await r.json()).map(x => ({ id: String(x.name).toLowerCase(), name: x.name, best: Number(x.time), errors: x.errors }));
+    drawBoard();
+  } catch (e) {
+    if (!rows.length) $('boardSub').textContent = 'Classement indisponible pour le moment';
+  }
+}
+
+async function saveScore(total) {
   const name = $('pseudo').value.trim().slice(0, 20);
   const key = name.toLowerCase();
+  myId = key;
   const mine = rows.find(r => r.id === key);
-  if (mine && mine.best <= total) {
-    $('detail').textContent += ` — votre record reste ${mine.best.toFixed(2)} s`;
-  } else {
-    rows = rows.filter(r => r.id !== key);
-    rows.push({ id: key, name, best: total, errors, at: Date.now() });
-    try { localStorage.setItem('cm-scores', JSON.stringify(rows)); } catch (e) {}
-    $('detail').textContent += ' — nouveau record !'; $('detail').className = 'msg good';
+  try {
+    const r = await fetch(`${SB}/scores`, { method: 'POST', headers: { ...H, Prefer: 'return=minimal' }, body: JSON.stringify({ name, time: total, errors }) });
+    if (!r.ok) throw new Error(r.status);
+    if (mine && mine.best <= total) $('detail').textContent += ` — votre record reste ${mine.best.toFixed(2)} s`;
+    else { $('detail').textContent += ' — nouveau record !'; $('detail').className = 'msg good'; }
+  } catch (e) {
+    $('detail').textContent += ' — score non enregistré (connexion ?)';
   }
-  myId = key; drawBoard();
+  loadBoard();
 }
 
 function drawBoard() {
   const lb = $('lb'); lb.textContent = '';
-  const list = rows.filter(r => typeof r.best === 'number' && isFinite(r.best)).sort((a, b) => a.best - b.best).slice(0, 25);
+  const list = rows.filter(r => typeof r.best === 'number' && isFinite(r.best)).sort((a, b) => a.best - b.best).slice(0, 50);
   if (!list.length) { $('boardSub').textContent = 'Aucun score pour l’instant : soyez le premier !'; return; }
-  $('boardSub').textContent = `${list.length} joueur${list.length > 1 ? 's' : ''} · meilleur temps de chacun · sur cet appareil`;
+  $('boardSub').textContent = `${list.length} joueur${list.length > 1 ? 's' : ''} · meilleur temps de chacun · mis à jour en direct`;
   list.forEach((r, i) => {
     const li = document.createElement('li'); if (r.id === myId) li.className = 'me';
     const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = i + 1;
@@ -214,8 +230,10 @@ $('form').addEventListener('submit', submit);
 $('btnAgain').addEventListener('click', () => { show('start'); $('btnStart').focus(); });
 try { const p = localStorage.getItem('cm-pseudo'); if (p) $('pseudo').value = p; } catch (e) {}
 
-try { const s = JSON.parse(localStorage.getItem('cm-scores') || '[]'); if (Array.isArray(s)) rows = s; } catch (e) {}
-drawBoard();
+try { const p = localStorage.getItem('cm-pseudo'); if (p) myId = p.toLowerCase(); } catch (e) {}
+$('boardSub').textContent = 'Chargement du classement…';
+loadBoard();
+setInterval(loadBoard, 15000);
 }
 </script>
 </body>
